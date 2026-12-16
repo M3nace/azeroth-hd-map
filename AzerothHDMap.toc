@@ -3,7 +3,7 @@
 ## Notes: HD and redrawn world maps, fog of war and exploration tracking. Type /ahd for options.
 ## IconTexture: Interface\AddOns\AzerothHDMap\Media\icon
 ## Author: k3nch4n
-## Version: 0.7.0
+## Version: 0.7.1
 ## SavedVariables: AzerothHDMapDB, AzerothHDMapLog
 ## OptionalDeps: Blizzard_WorldMap
 
@@ -11,8 +11,10 @@ Packs\Manifest.lua
 Packs\Overlays.lua
 Packs\OverlayFiles.lua
 Packs\MapKeys.lua
+Packs\Reveal.lua
 Log.lua
 Core.lua
 Options.lua
+Minimap.lua
 Report.lua
 Changelog.lua

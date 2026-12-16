@@ -14,10 +14,11 @@ local defaults = {
     clamp    = true,
     maxZoom  = 4,      -- how far the mouse wheel can zoom into the map
     zoomSteps = 6,     -- wheel clicks from fully out to fully in
-    fog      = true,   -- fog of war over unexplored areas (fully explored zones and cities never have fog)
-    fogHide  = true,   -- true = unexplored areas look like Blizzard's map (no detail), false = haze
-    fogBrightness = 0.55, -- how bright the fogged parts are (0.25 dark .. 0.9 light)
-    fogDesaturate = true, -- fogged parts in grey instead of colour
+    fog      = false,  -- fog of war: false = whole map revealed (every style, Original too)
+    fogStyle = "hidden", -- with fog: "hidden" (like Blizzard's map), "grey" or "tint" (see-through fog)
+    fogBrightness = 0.55, -- how bright grey/tint fog is (0.25 dark .. 0.9 light)
+    showMinimap = true,  -- button on the minimap (Minimap.lua)
+    minimapAngle = 200,  -- its place around the minimap, in degrees
     showProgress = true,  -- "Explored 10/14" label on the map
     announceExplored = true, -- message + sound when you finish exploring a zone
     showStyleButton = true,
@@ -225,15 +226,24 @@ local styleButton
 --   * fog ON : repaint each explored overlay with OUR art, masked by the
 --              overlay's own alpha shape, so explored areas appear in full
 --              colour exactly where Blizzard would have revealed them. Under it:
---       hidden (fogHide, default): Blizzard's own base tiles, so unexplored
+--       hidden (fogStyle, default): Blizzard's own base tiles, so unexplored
 --              areas show no detail, like the original map. The tile hook
 --              gives the game its own tiles until the zone is fully explored.
---       haze   : our base tiles, greyed/darkened.
---   * fog OFF: just show our full-colour base tiles everywhere.
+--       grey / tint: our base tiles, greyed or tinted, darkened.
+--   * fog OFF: just show our full-colour base tiles everywhere. On maps we
+--              don't draw (Original style, zones without a pack) the game's
+--              exploration pin gets every overlay (RevealAll), explored or not.
 ---------------------------------------------------------------------------
 local function FogColor()
     local b = AzerothHDMapDB.fogBrightness or 0.55
     return b, b * 0.95, b * 0.84               -- slightly warm, like old paper
+end
+
+-- The game's own list of explored overlays (never the revealed one, see RevealAll).
+local origExplored
+local function Explored(mapID)
+    local fn = origExplored or C_MapExplorationInfo.GetExploredMapTextures
+    return fn(mapID)
 end
 
 -- Explored / total explorable areas of a map (total 0 = nothing to explore, e.g. cities).
@@ -241,7 +251,7 @@ local function ExploreProgress(mapID)
     if not (mapID and AHD_OVERLAY_TOTAL and next(AHD_OVERLAY_TOTAL) and C_Map.GetMapArtID
             and C_MapExplorationInfo) then return end
     local total = AHD_OVERLAY_TOTAL[C_Map.GetMapArtID(mapID)] or 0
-    local explored = C_MapExplorationInfo.GetExploredMapTextures(mapID)
+    local explored = Explored(mapID)
     return math.min(explored and #explored or 0, total), total
 end
 ns.ExploreProgress = ExploreProgress
@@ -256,7 +266,7 @@ local function FullyExplored(mapID)
     -- so they look like Blizzard's: no fog at all.
     local total = AHD_OVERLAY_TOTAL[C_Map.GetMapArtID(mapID)] or 0
     if total == 0 then return true end
-    local explored = C_MapExplorationInfo.GetExploredMapTextures(mapID)
+    local explored = Explored(mapID)
     return explored ~= nil and #explored >= total
 end
 
@@ -265,7 +275,58 @@ local function FogOn(mapID)
 end
 
 FogHidesBase = function(mapID)
-    return AzerothHDMapDB and AzerothHDMapDB.fogHide and FogOn(mapID)
+    return AzerothHDMapDB and AzerothHDMapDB.fogStyle == "hidden" and FogOn(mapID)
+end
+
+-- Fog OFF on maps the game draws itself (Original style, zones without a pack): the game only
+-- draws explored overlays, so we hand its exploration pin every overlay of the map (Packs/Reveal.lua,
+-- made by tools/reveal_data.py). Not with OpenMap: it has its own "reveal" and reads this API
+-- to count exploration.
+local revealCache = {}
+local function RevealList(art)
+    local list = revealCache[art]
+    if list == nil then
+        list = false
+        local data = AHD_REVEAL and AHD_REVEAL[art]
+        if data then
+            list = {}
+            for i, d in ipairs(data) do
+                local ids = {}
+                for k = 9, #d do ids[#ids + 1] = d[k] end
+                list[i] = {
+                    textureWidth = d[1], textureHeight = d[2], offsetX = d[3], offsetY = d[4],
+                    hitRect = { top = d[5], bottom = d[6], left = d[7], right = d[8] },
+                    isShownByMouseOver = false, isDrawOnTopLayer = false,
+                    fileDataIDs = ids,
+                }
+            end
+        end
+        revealCache[art] = list
+    end
+    return list
+end
+
+local function InstallReveal()
+    if origExplored or not (C_MapExplorationInfo and C_MapExplorationInfo.GetExploredMapTextures) then return end
+    origExplored = C_MapExplorationInfo.GetExploredMapTextures
+    local isSecret = issecretvalue or function() return false end
+    C_MapExplorationInfo.GetExploredMapTextures = function(mapID, ...)
+        local explored = origExplored(mapID, ...)
+        local db = AzerothHDMapDB
+        if not db or db.fog or ns.openMap or OpenMapAPI or not mapID or isSecret(mapID) then return explored end
+        local ok, all = pcall(function() return RevealList(C_Map.GetMapArtID(mapID)) end)
+        if not ok or not all then return explored end
+        local out, have = {}, {}
+        for i, info in ipairs(explored or {}) do
+            out[i] = info
+            local id = info.fileDataIDs and info.fileDataIDs[1]
+            if id and not isSecret(id) then have[id] = true end
+        end
+        for _, info in ipairs(all) do
+            if not have[info.fileDataIDs[1]] then out[#out + 1] = info end
+        end
+        return out
+    end
 end
 local baseDirty = false   -- a zone got fully explored: its base tiles must be rebuilt
 
@@ -279,11 +340,11 @@ local function ApplyBaseLook()
     local f = WorldMapFrame
     if not f or not f.detailLayerPool then return end
     local styled = ResolvePack(f:GetMapID(), CurrentLayer(f)) ~= nil
-    local fog = styled and FogOn(f:GetMapID()) and not AzerothHDMapDB.fogHide   -- hidden: Blizzard's tiles, untouched
+    local fog = styled and FogOn(f:GetMapID()) and AzerothHDMapDB.fogStyle ~= "hidden"   -- hidden: Blizzard's tiles, untouched
     for layer in f.detailLayerPool:EnumerateActive() do
         for _, r in pairs({ layer:GetRegions() }) do
             if r.SetDesaturated then
-                r:SetDesaturated(fog and AzerothHDMapDB.fogDesaturate and true or false)
+                r:SetDesaturated(fog and AzerothHDMapDB.fogStyle == "grey")
                 if fog then r:SetVertexColor(FogColor()) else r:SetVertexColor(1, 1, 1) end
             end
         end
@@ -451,6 +512,14 @@ local function UpdateProgress()
     local color = (done >= total) and "|cff33ff66" or "|cffffd100"
     progress.text:SetText(("%sExplored %d/%d|r  |cffbbbbbb(%d%%)|r"):format(color, done, total, pct))
     progress:SetWidth(progress.text:GetStringWidth() + 16)
+    -- top right, under the Style button (top left holds the game's map pin buttons)
+    local parent = progress:GetParent()
+    progress:ClearAllPoints()
+    if styleButton and styleButton:IsShown() then
+        progress:SetPoint("TOPRIGHT", styleButton, "BOTTOMRIGHT", 0, -4)
+    else
+        progress:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -8, -8)
+    end
     progress:Show()
 end
 
@@ -458,7 +527,7 @@ local function CreateProgressLabel(f)
     local parent = f.ScrollContainer or f
     local box = CreateFrame("Frame", nil, parent)
     box:SetSize(150, 22)
-    box:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, -8)
+    box:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -8, -34)
     box:SetFrameLevel(parent:GetFrameLevel() + 50)
     local bg = box:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints(); bg:SetColorTexture(0, 0, 0, 0.55)
@@ -477,7 +546,7 @@ local function CheckZoneCompleted()
     if not total or total == 0 then return end
     local before = lastDone[mapID]
     lastDone[mapID] = done
-    if before and before < total and done >= total and AzerothHDMapDB.fog and AzerothHDMapDB.fogHide then
+    if before and before < total and done >= total and AzerothHDMapDB.fog and AzerothHDMapDB.fogStyle == "hidden" then
         baseDirty = true                     -- swap Blizzard's base tiles for ours, now or on next open
         RefreshMap(true)
     end
@@ -746,6 +815,10 @@ end
 -- API for Options.lua
 ---------------------------------------------------------------------------
 ns.StyleList, ns.PrettyName, ns.PackCount = StyleList, PrettyName, PackCount
+ns.CycleStyle = CycleStyle
+ns.FOG_STYLES = { "hidden", "grey", "tint" }
+local FOG_NAMES = { hidden = "Hidden (like Blizzard's map)", grey = "Grey fog", tint = "Coloured fog" }
+function ns.FogStyleName(s) return FOG_NAMES[s] or tostring(s) end
 ns.SetStyle = SetStyle
 ns.print = print_
 function ns.Apply(what)            -- re-apply after a setting changed
@@ -759,7 +832,9 @@ function ns.Apply(what)            -- re-apply after a setting changed
         end
     elseif what == "button" then
         if styleButton then styleButton:SetShown(AzerothHDMapDB.showStyleButton) end
+        UpdateProgress()
     elseif what == "progress" then UpdateProgress()
+    elseif what == "minimap" then if ns.UpdateMinimapButton then ns.UpdateMinimapButton() end
     elseif what == "openmap" then if ns.UpdateOpenMapFade then ns.UpdateOpenMapFade() end
     else RefreshMap(true); UpdateProgress() end   -- fog, crisp, style
 end
@@ -795,6 +870,13 @@ ev:SetScript("OnEvent", function(_, event, name)
         end
         AzerothHDMapDB.useHD = nil         -- replaced by `style` in 0.2
         AzerothHDMapDB.hideOverlays = nil  -- replaced by `fog` in 0.3
+        if not AzerothHDMapDB.fogV2 then   -- 0.7: one fog switch (off for everyone) + fogStyle
+            local old = AzerothHDMapDB
+            if old.fogHide == false then old.fogStyle = (old.fogDesaturate == false) and "tint" or "grey" end
+            old.fog, old.fogV2 = false, true
+            old.fogHide, old.fogDesaturate = nil, nil
+        end
+        InstallReveal()
         InstallTileHook()
     end
     if name == "Blizzard_WorldMap" or (name == ADDON and WorldMapFrame) then
@@ -836,20 +918,23 @@ SlashCmdList.AZEROTHHDMAP = function(msg)
         print_("max zoom = " .. db.maxZoom .. "x (change zone or reopen map to apply)")
     elseif cmd == "fog" then
         local want = arg:lower()
-        if want == "hidden" then db.fog, db.fogHide = true, true
-        elseif want == "haze" then db.fog, db.fogHide = true, false
+        if want == "hidden" or want == "grey" or want == "tint" then db.fog, db.fogStyle = true, want
+        elseif want == "on" then db.fog = true
         elseif want == "off" then db.fog = false
         else db.fog = not db.fog end
-        RefreshMap(true)
+        RefreshMap(true); UpdateProgress()
+        if ns.OnSettingsChanged then ns.OnSettingsChanged() end
         print_("fog of war " .. (not db.fog and "OFF (whole map revealed)"
-            or db.fogHide and "HIDDEN (unexplored areas look like Blizzard's map)"
-            or "HAZE (unexplored areas stay hazy)") .. "   (/ahd fog hidden | haze | off)")
+            or ("ON, style: " .. (ns.FogStyleName(db.fogStyle))))
+            .. "   (/ahd fog on | off | hidden | grey | tint)")
     elseif cmd == "crisp" then
         db.crisp = not db.crisp; ApplyCrisp(); print_("crisp " .. tostring(db.crisp))
     elseif cmd == "status" then
         print_(("style=%s scale=%.2f crisp=%s maxZoom=%d, packs: %s"):format(
             db.style, db.scale, tostring(db.crisp), db.maxZoom, table.concat(StyleList(), ", ")))
         if ns.openMap then print_("OpenMap detected: zoom and window size are OpenMap's; overlays of styled zones are hidden there.") end
+    elseif cmd == "minimap" then
+        if ns.ToggleMinimapButton then ns.ToggleMinimapButton() end
     elseif cmd == "changelog" or cmd == "news" then
         if ns.ShowChangelog then ns.ShowChangelog() end
     elseif cmd == "report" then
@@ -876,6 +961,6 @@ SlashCmdList.AZEROTHHDMAP = function(msg)
                         cols, rows, cols * rows, #tex, #have > 0 and table.concat(have, ", ") or "none"))
         end
     else
-        print_("/ahd (options) | style [name] | hd | scale <0.5-2> | size <w> <h> | zoom <1-8> | fog [hidden|haze|off] | crisp | status | info [mapID] | report | changelog   (Ctrl+mouse wheel on map = zoom window)")
+        print_("/ahd (options) | style [name] | hd | scale <0.5-2> | size <w> <h> | zoom <1-8> | fog [on|off|hidden|grey|tint] | minimap | crisp | status | info [mapID] | report | changelog   (Ctrl+mouse wheel on map = zoom window)")
     end
 end

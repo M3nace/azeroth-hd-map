@@ -107,7 +107,7 @@ local function Gather()
         { "v", "Version", ns.VERSION or "0.0.0" },
         { "b", "Client", tostring(ver) .. "." .. tostring(build) },
         { "l", "Language", GetLocale() },
-        { "s", "Style", tostring(db.style) .. (db.fog and (db.fogHide and " +fog(hidden)" or " +fog(haze)") or "") },
+        { "s", "Style", tostring(db.style) .. (db.fog and (" +fog(" .. tostring(db.fogStyle) .. ")") or "") },
         { "om", "OpenMap", Loaded("OpenMap") and (Meta("OpenMap", "Version") or "yes") or "no" },
         { "p", "Packs", #packs > 0 and table.concat(packs, ",") or "NONE INSTALLED" },
         { "m", "Map", map },

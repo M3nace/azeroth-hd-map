@@ -3,12 +3,17 @@
 local ADDON, ns = ...
 
 local CHANGELOG = {
-    { version = "0.7.0", items = {
+    { version = "0.7.1", items = {
         "Continent and world maps: Kalimdor, Eastern Kingdoms and the Azeroth world map now have HD and "
-            .. "Fantasy art too. Update the HD and Fantasy style packs to 0.7.0 to see them.",
-        "Fog of war now hides unexplored areas like Blizzard's own map: no terrain detail until you "
-            .. "discover them. Prefer the old see-through haze? Untick \"Hide unexplored areas completely\" "
-            .. "in /ahd, or type /ahd fog haze.",
+            .. "Fantasy art too, matching the game's current coastlines. Update the HD and Fantasy style "
+            .. "packs to 0.7.1 to see them.",
+        "Fog of war is now one simple switch, off by default: the whole map is revealed on every "
+            .. "style, Blizzard's Original map included. Turn it on in /ahd (or /ahd fog on) and pick a "
+            .. "fog style: Hidden (like Blizzard's map), Grey fog or Coloured fog.",
+        "Minimap button: left-click for settings, right-click for the next style, drag to move. "
+            .. "Hide it in /ahd or with /ahd minimap.",
+        "\"Explored x/y\" moved to the top right of the map, under the Style button, so it no longer "
+            .. "covers the map pin buttons.",
         "This window: shows what changed after each update. Turn it off in /ahd, or open it again "
             .. "with /ahd changelog.",
     } },

@@ -32,7 +32,7 @@ This repository is the core add-on (code only). The map art comes in separate st
   AI upscaling).
 
 ## In game
-`/ahd` opens the settings. `/ahd info [mapID]`, `/ahd fog hidden | haze | off`,
+`/ahd` opens the settings. `/ahd info [mapID]`, `/ahd fog on | off | hidden | grey | tint`, `/ahd minimap`,
 `/ahd changelog`, `/ahd report`.
 
 ## Contributing

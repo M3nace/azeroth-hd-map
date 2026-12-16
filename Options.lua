@@ -106,6 +106,45 @@ local function Slider(label, key, minV, maxV, step, fmt, anchor, apply, y, enabl
     return box
 end
 
+-- A row of buttons, one per value; the chosen one is marked. Greyed out unless enabledIf().
+local function Choice(key, values, nameOf, tip, anchor, apply, y, enabledIf)
+    local box = CreateFrame("Frame", nil, content)
+    box:SetSize(560, 24)
+    box:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 2, y or -8)
+    local buttons, prev = {}, nil
+    for _, v in ipairs(values) do
+        local b = CreateFrame("Button", nil, box, "UIPanelButtonTemplate")
+        b:SetSize(180, 24)
+        if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("TOPLEFT") end
+        b.value = v
+        b:SetScript("OnClick", function()
+            DB()[key] = v
+            ns.Apply(apply)
+            for _, w in ipairs(widgets) do w:Refresh() end
+        end)
+        b:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(nameOf(v), 1, 1, 1)
+            GameTooltip:AddLine(tip[v], nil, nil, nil, true)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", GameTooltip_Hide)
+        buttons[#buttons + 1] = b
+        prev = b
+    end
+    function box:Refresh()
+        local on = not enabledIf or enabledIf()
+        for _, b in ipairs(buttons) do
+            local cur = DB()[key] == b.value
+            b:SetText(cur and ("> " .. nameOf(b.value) .. " <") or nameOf(b.value))
+            b:SetEnabled(on and not cur)
+            b:SetAlpha(on and 1 or 0.5)
+        end
+    end
+    widgets[#widgets + 1] = box
+    return box
+end
+
 ---------------------------------------------------------------------------
 -- page layout (built the first time it is shown, when saved vars exist)
 ---------------------------------------------------------------------------
@@ -187,23 +226,25 @@ local function Build()
     local cbButton = Check("Show the Style button on the map",
         "Left-click the button on the map for the next style, right-click for the previous one.",
         "showStyleButton", styleNote, "button", -8)
+    local cbMini = Check("Show the minimap button",
+        "Left-click: this page.  Right-click: next style.  Drag it around the minimap.  "
+        .. "Also /ahd minimap.",
+        "showMinimap", cbButton, "minimap", -2)
 
     -- Fog ----------------------------------------------------------------------
-    local h2 = Header("Fog of war", cbButton, -18)
-    local cbFog = Check("Fog over unexplored areas",
-        "Only the areas you have discovered show the style in full colour. "
-        .. "Fog disappears once a zone is fully explored, and cities never have fog.",
+    local h2 = Header("Fog of war", cbMini, -18)
+    local cbFog = Check("Fog of war",
+        "On: only the areas you have discovered are shown, on every map and every style. "
+        .. "Fog lifts once a zone is fully explored, and cities never have fog.\n"
+        .. "Off: the whole map is revealed, Original style included.",
         "fog", h2, "map", -6)
-    local cbHide = Check("Hide unexplored areas completely",
-        "Unexplored areas look like Blizzard's own map: no terrain detail until you discover them. "
-        .. "Untick for a see-through haze instead (the two options below).",
-        "fogHide", cbFog, "map", -2)
-    local cbGrey = Check("Haze: grey (off = tinted colour)",
-        "Only when \"Hide unexplored areas completely\" is off. Hazy areas lose their colour; "
-        .. "untick to keep a faded colour instead.",
-        "fogDesaturate", cbHide, "map", -2)
-    local slFog = Slider("Haze brightness", "fogBrightness", 0.25, 0.9, 0.05, "%.2f", cbGrey, "map", -10,
-        function() return DB().fog and not DB().fogHide end)
+    local fogStyle = Choice("fogStyle", ns.FOG_STYLES, ns.FogStyleName, {
+        hidden = "Unexplored areas look like Blizzard's own map: no terrain detail until you discover them.",
+        grey = "Unexplored areas show the map under a grey fog. HD and Fantasy styles only.",
+        tint = "Unexplored areas show the map faded and darkened, keeping some colour. HD and Fantasy styles only.",
+    }, cbFog, "map", -6, function() return DB().fog end)
+    local slFog = Slider("Fog brightness (grey and coloured fog)", "fogBrightness", 0.25, 0.9, 0.05, "%.2f",
+        fogStyle, "map", -12, function() return DB().fog and DB().fogStyle ~= "hidden" end)
 
     -- Exploration ----------------------------------------------------------------
     local h3 = Header("Exploration", slFog, -16)
@@ -248,7 +289,7 @@ local function Build()
     reset:SetScript("OnClick", function()
         for k, v in pairs(ns.defaults) do AzerothHDMapDB[k] = v end
         AzerothHDMapDB.width, AzerothHDMapDB.height = nil, nil
-        ns.Apply("window"); ns.Apply("zoom"); ns.Apply("button"); ns.SetStyle(AzerothHDMapDB.style)
+        ns.Apply("window"); ns.Apply("zoom"); ns.Apply("button"); ns.Apply("minimap"); ns.SetStyle(AzerothHDMapDB.style)
         for _, w in ipairs(widgets) do w:Refresh() end
         RefreshStyleButtons()
         ns.print("settings reset to defaults")
