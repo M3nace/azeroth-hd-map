@@ -2,7 +2,7 @@ local ADDON, ns = ...   -- ns is shared with Options.lua
 local PACK_PATH = "Interface\\AddOns\\AzerothHDMap\\Packs\\"
 -- The version, in code: the game reads the .toc only when it starts, so after an update and a
 -- /reload GetAddOnMetadata still says the old one. Kept equal to the .toc by tools/make_release.py.
-ns.VERSION = "0.7.2"
+ns.VERSION = "0.8.0"
 
 local defaults = {
     style    = "hd",   -- active style pack (folder in Packs\), "original" = Blizzard art
@@ -81,6 +81,19 @@ local function MapLanguage()
     local lang = AzerothHDMapDB and AzerothHDMapDB.language or "auto"
     if lang == "auto" then lang = GetLocale and GetLocale() or "enUS" end
     return lang
+end
+
+-- Before 0.8.0 a language pack was a style of its own ("HD FR"). Someone who had picked it keeps
+-- the same maps: its base style, in its language. Run once every pack has loaded (PLAYER_LOGIN).
+local function MigrateLanguageStyle()
+    local db = AzerothHDMapDB
+    local info = AHD_LANG[db.style]
+    if info and info.base then
+        db.style = info.base
+        if db.language == "auto" and info.locale and MapLanguage() ~= info.locale then db.language = info.locale end
+    end
+    local last = AHD_LANG[db.lastStyle]
+    if last and last.base then db.lastStyle = last.base end
 end
 
 -- The language pack to draw `style` with, or nil to use the style itself.
@@ -402,7 +415,7 @@ local function InstallReveal()
         return out
     end
 end
-local baseDirty = false   -- a zone got fully explored: its base tiles must be rebuilt
+local baseDirty = false   -- the base tiles must be rebuilt: a zone got fully explored, or a setting changed with the map closed
 
 local function CurrentLayer(f)
     local sc = f.ScrollContainer
@@ -543,7 +556,10 @@ end
 -- Re-run everything that depends on the style. `rebuild` = also reload the tiles.
 local function RefreshMap(rebuild)
     local f = WorldMapFrame
-    if not f or not f:IsShown() then return end
+    if not f or not f:IsShown() then
+        if rebuild then baseDirty = true end     -- map closed: reload the tiles when it opens
+        return
+    end
     if baseDirty then rebuild, baseDirty = true, false end
     if rebuild and f.detailLayerPool then
         -- Blizzard skips the redraw when the map didn't change: forget each layer's
@@ -938,6 +954,7 @@ pcall(ev.RegisterEvent, ev, "MAP_EXPLORATION_UPDATED")   -- not on every client
 ev:RegisterEvent("UI_INFO_MESSAGE")                        -- "Discovered: ..." fallback
 ev:SetScript("OnEvent", function(_, event, name)
     if event == "PLAYER_LOGIN" then
+        if AzerothHDMapDB then MigrateLanguageStyle() end
         if AzerothHDMapDB and WorldMapFrame then HookMap(); SetupInput() end
         return
     end

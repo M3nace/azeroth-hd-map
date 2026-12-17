@@ -3,6 +3,17 @@
 local ADDON, ns = ...
 
 local CHANGELOG = {
+    { version = "0.8.0", items = {
+        "Maps in your language: language packs can now add HD maps with place names in other languages. "
+            .. "The first one is French (Azeroth HD Map - HD Style - French, by M3nace). With a pack "
+            .. "installed, choose the Map language in /ahd or with /ahd lang; Auto follows your game.",
+        "If you had picked \"HD FR\" as a style, it is now the HD style with French as the map language.",
+        "Fog of war, Hidden: a style pack can now bring sharp art for the areas you haven't discovered "
+            .. "(the French pack does; not with OpenMap).",
+        "Fixed: changing the style or language while the map was closed could leave the old art on the "
+            .. "map until you looked at another zone.",
+        "Thanks to M3nace for the language pack support!",
+    } },
     { version = "0.7.2", items = {
         "Using OpenMap? Set OpenMap's Colour matching to 95% (anything under 100%). At 100% OpenMap draws "
             .. "its own copy of Blizzard's zone art at middle zoom levels, so the style showed only in patches. "
