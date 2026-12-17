@@ -107,19 +107,26 @@ local function Slider(label, key, minV, maxV, step, fmt, anchor, apply, y, enabl
 end
 
 -- A row of buttons, one per value; the chosen one is marked. Greyed out unless enabledIf().
+-- `apply` is an ns.Apply() target, or a function(value) that saves and applies the value itself.
+-- Buttons wrap to a new row every 3, so they stay on the page.
 local function Choice(key, values, nameOf, tip, anchor, apply, y, enabledIf)
+    local PER_ROW = 3
     local box = CreateFrame("Frame", nil, content)
-    box:SetSize(560, 24)
+    box:SetSize(560, math.ceil(#values / PER_ROW) * 30 - 6)
     box:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 2, y or -8)
-    local buttons, prev = {}, nil
-    for _, v in ipairs(values) do
+    local buttons = {}
+    for i, v in ipairs(values) do
         local b = CreateFrame("Button", nil, box, "UIPanelButtonTemplate")
         b:SetSize(180, 24)
-        if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("TOPLEFT") end
+        b:SetPoint("TOPLEFT", ((i - 1) % PER_ROW) * 186, -math.floor((i - 1) / PER_ROW) * 30)
         b.value = v
         b:SetScript("OnClick", function()
-            DB()[key] = v
-            ns.Apply(apply)
+            if type(apply) == "function" then
+                apply(v)
+            else
+                DB()[key] = v
+                ns.Apply(apply)
+            end
             for _, w in ipairs(widgets) do w:Refresh() end
         end)
         b:SetScript("OnEnter", function(self)
@@ -130,7 +137,6 @@ local function Choice(key, values, nameOf, tip, anchor, apply, y, enabledIf)
         end)
         b:SetScript("OnLeave", GameTooltip_Hide)
         buttons[#buttons + 1] = b
-        prev = b
     end
     function box:Refresh()
         local on = not enabledIf or enabledIf()
@@ -223,9 +229,25 @@ local function Build()
     end
     local styleNote = Note("Original = Blizzard's map.  HD = the same map, AI-upscaled 4x.  "
         .. "Other styles fall back to HD in zones they don't cover.", styleButtons[1], -8)
+    -- Map language: only when a language pack is installed (place names are part of the art)
+    local langAnchor = styleNote
+    if #ns.LanguageList() > 0 then
+        local langs = { "auto", "enUS" }
+        local tips = {
+            auto = "Your game's language when a pack for it is installed, English otherwise.",
+            enUS = "The packs' own art, with English place names.",
+        }
+        for _, l in ipairs(ns.LanguageList()) do
+            langs[#langs + 1] = l
+            tips[l] = "Maps with place names in " .. ns.LanguageName(l) .. " where the language pack has them."
+        end
+        local hl = Header("Map language", styleNote, -16)
+        -- through ns.SetLanguage, like /ahd lang: it also asks for a reload with OpenMap
+        langAnchor = Choice("language", langs, ns.LanguageName, tips, hl, ns.SetLanguage, -8)
+    end
     local cbButton = Check("Show the Style button on the map",
         "Left-click the button on the map for the next style, right-click for the previous one.",
-        "showStyleButton", styleNote, "button", -8)
+        "showStyleButton", langAnchor, "button", -8)
     local cbMini = Check("Show the minimap button",
         "Left-click: this page.  Right-click: next style.  Drag it around the minimap.  "
         .. "Also /ahd minimap.",
@@ -239,7 +261,8 @@ local function Build()
         .. "Off: the whole map is revealed, Original style included.",
         "fog", h2, "map", -6)
     local fogStyle = Choice("fogStyle", ns.FOG_STYLES, ns.FogStyleName, {
-        hidden = "Unexplored areas look like Blizzard's own map: no terrain detail until you discover them.",
+        hidden = "Unexplored areas look like Blizzard's own map: no terrain detail until you discover them. "
+            .. "Style packs with unexplored art show it in HD.",
         grey = "Unexplored areas show the map under a grey fog. HD and Fantasy styles only.",
         tint = "Unexplored areas show the map faded and darkened, keeping some colour. HD and Fantasy styles only.",
     }, cbFog, "map", -6, function() return DB().fog end)
