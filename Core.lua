@@ -513,6 +513,10 @@ local function PaintOverlays(pin)
                             if not t then
                                 t = pin:CreateTexture(nil, "ARTWORK", nil, 7)
                                 t.AHDOwn = true
+                                -- pieces of one overlay meet on tile edges: snapped to the pixel
+                                -- grid one by one, they part by a pixel there (a faint line)
+                                if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(false) end
+                                if t.SetTexelSnappingBias then t:SetTexelSnappingBias(0) end
                                 pin.AHDArt[nArt] = t
                             end
                             t:SetTexture(path(r * cols + c + 1))
