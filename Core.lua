@@ -579,7 +579,7 @@ local function PaintHighlight(pin)
     local sx, sy = info.layerWidth / pw, info.layerHeight / ph   -- pin units -> art pixels
     local mask = pin.AHDHiMask
     if not mask then mask = pin:CreateMaskTexture(); mask.AHDOwn = true; pin.AHDHiMask = mask end
-    mask:SetTexture(file, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    mask:SetTexture(file, "CLAMP", "CLAMP")
     mask:ClearAllPoints()
     mask:SetPoint("TOPLEFT", pin, "TOPLEFT", ox, oy)
     mask:SetSize(w / urx, h / lry)
@@ -598,6 +598,9 @@ local function PaintHighlight(pin)
                     t = pin:CreateTexture(nil, "ARTWORK", nil, 7)
                     t.AHDOwn = true
                     t:SetBlendMode("ADD")
+                    -- pieces meet on tile edges: snapped one by one, they part by a pixel there
+                    if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(false) end
+                    if t.SetTexelSnappingBias then t:SetTexelSnappingBias(0) end
                     t:AddMaskTexture(mask)
                     pin.AHDHi[n] = t
                 end
