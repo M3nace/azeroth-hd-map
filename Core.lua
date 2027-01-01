@@ -497,7 +497,9 @@ local function PaintOverlays(pin)
                 nMask = nMask + 1
                 local mask = pin.AHDMasks[nMask]
                 if not mask then mask = pin:CreateMaskTexture(); mask.AHDOwn = true; pin.AHDMasks[nMask] = mask end
-                mask:SetTexture(file, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+                -- CLAMP, not CLAMPTOBLACK: a big overlay comes in several 256 files, and a mask
+                -- clamped to black fades out over its last pixel, a thin line on every seam
+                mask:SetTexture(file, "CLAMP", "CLAMP")
                 mask:ClearAllPoints()
                 mask:SetPoint("TOPLEFT", pin, "TOPLEFT", x0, -y0)
                 mask:SetSize(w / urx, h / lry)
